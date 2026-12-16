@@ -212,12 +212,27 @@ MujocoWorldSingleton & MujocoWorldSingleton::get()
 
 MujocoWorldSingleton::~MujocoWorldSingleton()
 {
+    shutdown();
+}
+
+void MujocoWorldSingleton::shutdown()
+{
+    bool expected = false;
+    if (!shutdown_started_.compare_exchange_strong(expected, true)) return;
+
     stopSimulation();
     stopImuThread();
     stopCameraThread();   // must stop before stopViewer destroys offscreen_window_
     stopViewer();
-    if (data_)  { mj_deleteData(data_);   data_  = nullptr; }
-    if (model_) { mj_deleteModel(model_); model_ = nullptr; }
+
+    {
+        std::lock_guard<std::mutex> lock(data_mutex_);
+        if (data_)  { mj_deleteData(data_);   data_  = nullptr; }
+        if (model_) { mj_deleteModel(model_); model_ = nullptr; }
+        scene_loaded_ = false;
+    }
+
+    initialized_ = false;
 }
 
 void MujocoWorldSingleton::registerPlugin(int priority)
@@ -1138,6 +1153,13 @@ void MujocoWorldSingleton::startViewer()
 
         sim_->RenderLoop();
 
+        // GlfwAdapter owns the viewer window. Destroy it on the same thread
+        // that created it, before GLFW's process-level atexit cleanup runs.
+        {
+            std::lock_guard<std::mutex> lk(sim_ready_mtx_);
+            sim_.reset();
+            sim_ready_ = false;
+        }
     });
 
     {
@@ -1151,8 +1173,10 @@ void MujocoWorldSingleton::startViewer()
 
 void MujocoWorldSingleton::stopViewer()
 {
-    if (!sim_) return;
-    sim_->exitrequest.store(1);
+    {
+        std::lock_guard<std::mutex> lk(sim_ready_mtx_);
+        if (sim_) sim_->exitrequest.store(1);
+    }
     if (render_thread_.joinable()) {
         if (render_thread_.get_id() == std::this_thread::get_id()) {
             // mju_error called exit() from inside the render thread.
@@ -1164,12 +1188,15 @@ void MujocoWorldSingleton::stopViewer()
             // The process is already dying via exit(), so orphaning the
             // Simulate+GlfwAdapter object is safe — the OS reclaims everything.
             render_thread_.detach();
-            (void)sim_.release();
+            {
+                std::lock_guard<std::mutex> lk(sim_ready_mtx_);
+                (void)sim_.release();
+                sim_ready_ = false;
+            }
             return;
         }
         render_thread_.join();
     }
-    sim_.reset();
 }
 
 }  // namespace mujoco_ros_hardware

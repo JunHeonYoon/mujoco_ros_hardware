@@ -68,6 +68,10 @@ public:
     bool loadSceneFromXML(const std::string & xml_string);
     bool isSceneLoaded() const { return scene_loaded_; }
 
+    // Stop all worker threads and release MuJoCo/GLFW resources. Safe to call
+    // more than once because multiple ros2_control plugins share this world.
+    void shutdown();
+
     // ---- MuJoCo model/data accessors ----
     mjModel * model() const { return model_; }
     mjData  * data()  const { return data_;  }
@@ -136,6 +140,7 @@ private:
     int max_priority_  = 0;
 
     // ---- Init state (read from controller_manager ROS params) ----
+    std::atomic<bool> shutdown_started_ {false};
     bool        initialized_     = false;
     std::string xml_path_;
     std::string xacro_path_;
