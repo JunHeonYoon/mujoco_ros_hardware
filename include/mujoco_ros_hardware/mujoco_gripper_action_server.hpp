@@ -5,6 +5,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
@@ -35,7 +36,8 @@ class MujocoGripperActionServer
 {
 public:
     /**
-     * @param node_namespace  ROS2 namespace for the gripper node (e.g. "left_franka_gripper")
+     * @param node_namespace  Complete ROS2 namespace for the gripper node
+     *                        (e.g. "/mujoco/left_franka_gripper")
      * @param joint1_name     MuJoCo joint name for finger 1 (e.g. "left_fr3_finger_joint1")
      * @param joint2_name     MuJoCo joint name for finger 2 (e.g. "left_fr3_finger_joint2")
      * @param hand_actuator   MuJoCo actuator name for the hand tendon (e.g. "left_fr3_hand")
@@ -64,6 +66,8 @@ private:
     std::string hand_actuator_name_;
     int qpos1_ = -1, qpos2_ = -1;
     int hand_ctrl_ = -1;           // single tendon actuator for both fingers
+    std::vector<int> control_indices_{-1};
+    std::vector<double> control_values_{0.0};
     std::atomic<bool> joints_mapped_ {false};
 
     // ---- Target width in metres (mutex-protected) ----

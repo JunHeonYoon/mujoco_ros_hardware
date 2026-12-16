@@ -37,6 +37,8 @@ hardware_interface::CallbackReturn FrankaMultiSubHandler::onInit(const hardware_
 
     // Reserve to prevent reallocation after self-pointer fix-up below.
     robots_.reserve(robot_count);
+    control_indices_.reserve(info.joints.size());
+    control_values_.reserve(info.joints.size());
 
     for (size_t i = 0; i < robot_count; ++i)
     {
@@ -97,16 +99,12 @@ hardware_interface::CallbackReturn FrankaMultiSubHandler::onInit(const hardware_
             i, r.name_stem.c_str(), r.hand.c_str(), r.joints.size());
 
         if (r.hand == "true") {
-            std::string gripper_ns = getParam(info, "gripper_namespace_" + std::to_string(i), "");
-            if (gripper_ns.empty()) {
-                gripper_ns = r.arm_prefix.empty() ? "franka_gripper"
-                                                   : (r.arm_prefix + "_franka_gripper");
+            r.gripper_namespace = getParam(
+                info, "gripper_namespace_" + std::to_string(i), "");
+            if (r.gripper_namespace.empty()) {
+                r.gripper_namespace = r.arm_prefix.empty() ? "franka_gripper"
+                                                            : (r.arm_prefix + "_franka_gripper");
             }
-            r.gripper_server = std::make_unique<MujocoGripperActionServer>(
-                gripper_ns,
-                r.name_stem + "_finger_joint1",
-                r.name_stem + "_finger_joint2",
-                r.name_stem + "_hand");
         }
     }
 
@@ -281,6 +279,15 @@ void FrankaMultiSubHandler::onSceneLoaded()
     // Notify gripper servers after joints are mapped (outside data_mutex_ scope).
     for (auto & robot : robots_)
     {
+        if (robot.hand == "true" && !robot.gripper_server) {
+            const std::string full_namespace =
+                world.rosNamespace() + "/" + robot.gripper_namespace;
+            robot.gripper_server = std::make_unique<MujocoGripperActionServer>(
+                full_namespace,
+                robot.name_stem + "_finger_joint1",
+                robot.name_stem + "_finger_joint2",
+                robot.name_stem + "_hand");
+        }
         if (robot.gripper_server) robot.gripper_server->onSceneLoaded();
     }
 }
@@ -319,10 +326,8 @@ hardware_interface::return_type FrankaMultiSubHandler::write(const rclcpp::Time 
     auto & world = MujocoWorldSingleton::get();
     if (!world.isSceneLoaded()) return hardware_interface::return_type::OK;
 
-    std::lock_guard<std::mutex> lock(world.dataMutex());
-    auto * d = world.data();
-    if (!d) return hardware_interface::return_type::OK;
-
+    control_indices_.clear();
+    control_values_.clear();
     for (const auto & robot : robots_)
     {
         if (!robot.joints_mapped) continue;
@@ -331,11 +336,13 @@ hardware_interface::return_type FrankaMultiSubHandler::write(const rclcpp::Time 
             if (j.ctrl_idx < 0) continue;
             // Finger joints are driven by MujocoGripperActionServer; skip them here.
             if (j.name.find("finger_joint") != std::string::npos) continue;
-            if      (robot.control_mode == "position") d->ctrl[j.ctrl_idx] = j.pos_cmd;
-            else if (robot.control_mode == "velocity") d->ctrl[j.ctrl_idx] = j.vel_cmd;
-            else                                       d->ctrl[j.ctrl_idx] = j.effort_cmd;
+            control_indices_.push_back(j.ctrl_idx);
+            if      (robot.control_mode == "position") control_values_.push_back(j.pos_cmd);
+            else if (robot.control_mode == "velocity") control_values_.push_back(j.vel_cmd);
+            else                                       control_values_.push_back(j.effort_cmd);
         }
     }
+    world.writeControls(control_indices_, control_values_);
 
     return hardware_interface::return_type::OK;
 }

@@ -46,6 +46,9 @@ private:
         double vel_cmd   = 0.0;
     };
     std::vector<JointData> joints_;
+    // Preallocated in onInit(); write() must not allocate in the control loop.
+    std::vector<int> control_indices_;
+    std::vector<double> control_values_;
     bool joints_mapped_ = false;
 
     // ---- Husky hw_params ----

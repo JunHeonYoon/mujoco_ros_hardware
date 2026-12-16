@@ -74,6 +74,7 @@ private:
         std::string name_stem;  // arm_prefix + "_" + arm_id, or arm_id if prefix empty
         std::string hand;       // "true" | "false"
         std::string control_mode;
+        std::string gripper_namespace;
 
         std::vector<JointData> joints;
         bool joints_mapped = false;
@@ -88,6 +89,9 @@ private:
     static std::string normalizeBool(const std::string & value, const std::string & default_val);
 
     std::vector<RobotContext> robots_;
+    // Preallocated in onInit(); write() must not allocate in the 1 kHz loop.
+    std::vector<int> control_indices_;
+    std::vector<double> control_values_;
     hardware_interface::HardwareInfo hw_info_;
 };
 

@@ -57,6 +57,8 @@ hardware_interface::CallbackReturn MujocoHardwareInterface::on_deactivate(const 
 
 hardware_interface::CallbackReturn MujocoHardwareInterface::on_shutdown(const rclcpp_lifecycle::State &)
 {
+    // Stop MuJoCo before controller_manager tears down the ROS/GLFW process.
+    // The singleton makes this idempotent for dual-arm / multi-plugin systems.
     MujocoWorldSingleton::get().shutdown();
     return hardware_interface::CallbackReturn::SUCCESS;
 }

@@ -35,18 +35,19 @@ MujocoGripperActionServer::MujocoGripperActionServer(
     rclcpp::NodeOptions opts;
     opts.allow_undeclared_parameters(true);
 
-    // Build an absolute namespace prefix, e.g. "/left_franka_gripper".
-    // All action/service/topic names are made absolute so they are immune to
-    // any namespace remapping imposed by the parent ros2_control_node process.
-    const std::string ns_clean = node_namespace.empty() ? "franka_gripper"
-        : (node_namespace[0] == '/' ? node_namespace.substr(1) : node_namespace);
-    const std::string abs_prefix = "/" + ns_clean;  // e.g. "/left_franka_gripper"
+    // Use the complete namespace supplied by the handler (for example
+    // "/mujoco/left_franka_gripper").  Ignore process-global __ns remaps after
+    // resolution so the per-gripper suffix cannot be discarded.
+    opts.use_global_arguments(false);
+    std::string node_ns = node_namespace.empty() ? "/franka_gripper" : node_namespace;
+    if (node_ns.front() != '/') node_ns.insert(node_ns.begin(), '/');
+    while (node_ns.size() > 1 && node_ns.back() == '/') node_ns.pop_back();
 
-    node_ = rclcpp::Node::make_shared("franka_gripper_node", ns_clean, opts);
+    node_ = rclcpp::Node::make_shared("franka_gripper_node", node_ns, opts);
 
-    // ----- Action servers (absolute names) -----
+    // ----- Action servers (relative to node_ns) -----
     move_server_ = rclcpp_action::create_server<Move>(
-        node_, abs_prefix + "/move",
+        node_, "move",
         [this](const rclcpp_action::GoalUUID & uuid, std::shared_ptr<const Move::Goal> goal)
             { return handleMoveGoal(uuid, goal); },
         [this](std::shared_ptr<GoalHandleMove> gh)
@@ -55,7 +56,7 @@ MujocoGripperActionServer::MujocoGripperActionServer(
             { handleMoveAccepted(gh); });
 
     grasp_server_ = rclcpp_action::create_server<Grasp>(
-        node_, abs_prefix + "/grasp",
+        node_, "grasp",
         [this](const rclcpp_action::GoalUUID & uuid, std::shared_ptr<const Grasp::Goal> goal)
             { return handleGraspGoal(uuid, goal); },
         [this](std::shared_ptr<GoalHandleGrasp> gh)
@@ -66,7 +67,7 @@ MujocoGripperActionServer::MujocoGripperActionServer(
     // ----- Homing action (absolute name) -----
     // In simulation the gripper is already homed; immediately succeeds.
     homing_server_ = rclcpp_action::create_server<Homing>(
-        node_, abs_prefix + "/homing",
+        node_, "homing",
         [this](const rclcpp_action::GoalUUID & uuid, std::shared_ptr<const Homing::Goal> goal)
             { return handleHomingGoal(uuid, goal); },
         [this](std::shared_ptr<GoalHandleHoming> gh)
@@ -76,14 +77,14 @@ MujocoGripperActionServer::MujocoGripperActionServer(
 
     // ----- Stop service (absolute name) -----
     stop_service_ = node_->create_service<std_srvs::srv::Trigger>(
-        abs_prefix + "/stop",
+        "stop",
         [this](std::shared_ptr<std_srvs::srv::Trigger::Request>  req,
                std::shared_ptr<std_srvs::srv::Trigger::Response> res)
             { stopCallback(req, res); });
 
     // ----- Joint states publisher (absolute name) -----
     js_pub_ = node_->create_publisher<sensor_msgs::msg::JointState>(
-        abs_prefix + "/joint_states", 1);
+        "joint_states", 1);
 
     // ----- 100 Hz control timer: drives tendon actuator -----
     control_timer_ = node_->create_wall_timer(
@@ -100,8 +101,8 @@ MujocoGripperActionServer::MujocoGripperActionServer(
     executor_thread_ = std::thread([this]() { executor_.spin(); });
 
     RCLCPP_INFO(node_->get_logger(),
-        "\033[34mMujocoGripperActionServer started — joints:[%s,%s] actuator:%s\033[0m",
-        joint1_name_.c_str(), joint2_name_.c_str(), hand_actuator_name_.c_str());
+        "\033[34mMujocoGripperActionServer started in %s — joints:[%s,%s] actuator:%s\033[0m",
+        node_ns.c_str(), joint1_name_.c_str(), joint2_name_.c_str(), hand_actuator_name_.c_str());
 }
 
 MujocoGripperActionServer::~MujocoGripperActionServer()
@@ -179,10 +180,6 @@ void MujocoGripperActionServer::controlLoop()
     auto & world = MujocoWorldSingleton::get();
     if (!world.isSceneLoaded()) return;
 
-    std::lock_guard<std::mutex> lock(world.dataMutex());
-    auto * d = world.data();
-    if (!d) return;
-
     double w;
     {
         std::lock_guard<std::mutex> tl(target_mtx_);
@@ -190,7 +187,9 @@ void MujocoGripperActionServer::controlLoop()
     }
 
     // ctrl=0 → closed (0 m), ctrl=255 → fully open (0.08 m)
-    d->ctrl[hand_ctrl_] = std::clamp(w / kMaxWidth * kCtrlMax, 0.0, kCtrlMax);
+    control_indices_[0] = hand_ctrl_;
+    control_values_[0] = std::clamp(w / kMaxWidth * kCtrlMax, 0.0, kCtrlMax);
+    world.writeControls(control_indices_, control_values_);
 }
 
 // ---------------------------------------------------------------------------
