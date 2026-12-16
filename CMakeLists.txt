@@ -89,6 +89,7 @@ target_include_directories(mujoco_simulate PRIVATE ${lodepng_SOURCE_DIR})
 
 add_library(${PROJECT_NAME} SHARED
     src/sub_handler_registry.cpp
+    src/kinematic_ghost_overlay.cpp
     src/mujoco_world_singleton.cpp
     src/mujoco_hardware_interface.cpp
     src/mujoco_gripper_action_server.cpp
