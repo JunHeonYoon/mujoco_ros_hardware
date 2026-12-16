@@ -50,6 +50,7 @@ public:
     hardware_interface::CallbackReturn on_configure(const rclcpp_lifecycle::State & previous_state) override;
     hardware_interface::CallbackReturn on_activate(const rclcpp_lifecycle::State & previous_state) override;
     hardware_interface::CallbackReturn on_deactivate(const rclcpp_lifecycle::State & previous_state) override;
+    hardware_interface::CallbackReturn on_shutdown(const rclcpp_lifecycle::State & previous_state) override;
 
     std::vector<hardware_interface::StateInterface>   export_state_interfaces()   override;
     std::vector<hardware_interface::CommandInterface> export_command_interfaces() override;
