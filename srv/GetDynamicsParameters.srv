@@ -1,0 +1,16 @@
+# Empty name arrays request every supported one-DoF joint / actuator.
+string[] joint_names
+string[] actuator_names
+---
+bool success
+uint64 applied_generation
+string[] joint_names
+float64[] armature
+float64[] damping
+float64[] frictionloss
+string[] actuator_names
+float64[] actuator_delay
+# Maximum delay that can be selected without recompiling the MJCF.  Zero means
+# no actuator history was allocated for that actuator.
+float64[] actuator_max_delay
+string message
