@@ -1,0 +1,20 @@
+# Queue an atomic update of actuator-side MuJoCo parameters.  Joint fields are
+# indexed by one-DoF hinge/slide joint names.  Actuator delay is indexed by
+# actuator name and is accepted only when the compiled MJCF allocated enough
+# history for the requested value.
+uint64 generation
+string[] joint_names
+float64[] armature
+float64[] damping
+float64[] frictionloss
+string[] actuator_names
+float64[] actuator_delay
+# 0 or 1 applies at the next physics step.  Larger values linearly blend from
+# the current values, once per physics step, without blocking ros2_control.
+uint32 blend_steps
+---
+bool accepted
+uint64 generation
+uint32 joints_accepted
+uint32 actuators_accepted
+string message

@@ -1,0 +1,18 @@
+# Atomically set joint positions and velocities in the loaded MuJoCo model.
+# qpos and qvel are flattened in joint_names order using MuJoCo dimensions:
+#   hinge/slide: qpos 1, qvel 1
+#   ball:        qpos 4 (quaternion), qvel 3
+#   free:        qpos 7 (xyz + qw,qx,qy,qz), qvel 6
+# Every name and value is validated before any state is modified.
+string[] joint_names
+float64[] qpos
+float64[] qvel
+---
+bool success
+uint32 joints_applied
+string message
+# Exact state stored by MuJoCo before the service lock is released. These use
+# the same flattened ordering and dimensions as the request. Quaternions may
+# differ from the request because the backend normalizes them.
+float64[] applied_qpos
+float64[] applied_qvel
