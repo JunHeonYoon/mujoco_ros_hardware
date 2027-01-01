@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
 #include <mujoco/mujoco.h>
@@ -34,8 +35,12 @@ hardware_interface::CallbackReturn HuskySubHandler::onInit(const hardware_interf
     {
         const double wheel_diameter = std::stod(getParam(info, "wheel_diameter", "0.3302"));
         const double max_speed_ms   = std::stod(getParam(info, "max_speed",      "1.0"));
-        wheel_radius_    = wheel_diameter / 2.0;
-        max_speed_radps_ = max_speed_ms / wheel_radius_;
+        const double io_rate        = std::stod(getParam(info, "io_rate",        "0.0"));
+        const double max_accel_ms2  = std::stod(getParam(info, "max_accel",      "0.0"));
+        wheel_radius_     = wheel_diameter / 2.0;
+        max_speed_radps_  = max_speed_ms / wheel_radius_;
+        io_period_        = io_rate > 0.0 ? 1.0 / io_rate : 0.0;
+        max_accel_radps2_ = max_accel_ms2 > 0.0 ? max_accel_ms2 / wheel_radius_ : 0.0;
     }
     catch (const std::exception & e)
     {
@@ -53,8 +58,8 @@ hardware_interface::CallbackReturn HuskySubHandler::onInit(const hardware_interf
 
     RCLCPP_INFO(
         rclcpp::get_logger("HuskySubHandler"),
-        "\033[34mwheel_radius=%.4f  max_speed=%.2f rad/s\033[0m",
-        wheel_radius_, max_speed_radps_);
+        "\033[34mwheel_radius=%.4f  max_speed=%.2f rad/s  io_period=%.4f s  max_accel=%.2f rad/s^2 (0: not emulated)\033[0m",
+        wheel_radius_, max_speed_radps_, io_period_, max_accel_radps2_);
 
     return hardware_interface::CallbackReturn::SUCCESS;
 }
@@ -91,11 +96,25 @@ std::vector<hardware_interface::CommandInterface> HuskySubHandler::exportCommand
     return ci;
 }
 
-hardware_interface::return_type HuskySubHandler::read(const rclcpp::Time &, const rclcpp::Duration &)
+hardware_interface::return_type HuskySubHandler::read(const rclcpp::Time &, const rclcpp::Duration & period)
 {
     auto & world = MujocoWorldSingleton::get();
     if (!world.isSceneLoaded()) return hardware_interface::return_type::OK;
     if (!joints_mapped_) mapJoints();
+
+    // The real driver exchanges the states and the command once per I/O period
+    io_tick_ = true;
+    if (io_period_ > 0.0)
+    {
+        io_elapsed_ += period.seconds();
+        io_tick_ = !io_started_ || io_elapsed_ >= io_period_ - 1.0e-9;
+        if (io_tick_)
+        {
+            io_elapsed_ = io_started_ ? std::fmod(io_elapsed_, io_period_) : 0.0;
+            io_started_ = true;
+        }
+    }
+    if (!io_tick_) return hardware_interface::return_type::OK;
 
     std::lock_guard<std::mutex> lock(world.dataMutex());
     const auto * d = world.data();
@@ -110,7 +129,7 @@ hardware_interface::return_type HuskySubHandler::read(const rclcpp::Time &, cons
     return hardware_interface::return_type::OK;
 }
 
-hardware_interface::return_type HuskySubHandler::write(const rclcpp::Time &, const rclcpp::Duration &)
+hardware_interface::return_type HuskySubHandler::write(const rclcpp::Time &, const rclcpp::Duration & period)
 {
     auto & world = MujocoWorldSingleton::get();
     if (!world.isSceneLoaded()) return hardware_interface::return_type::OK;
@@ -126,6 +145,17 @@ hardware_interface::return_type HuskySubHandler::write(const rclcpp::Time &, con
     left_cmd  = std::clamp(left_cmd,  -max_speed_radps_, max_speed_radps_);
     right_cmd = std::clamp(right_cmd, -max_speed_radps_, max_speed_radps_);
 
+    // The command is taken over at the I/O exchange; the commanded speed follows it under the acceleration limit
+    if (io_tick_)
+    {
+        left_target_  = left_cmd;
+        right_target_ = right_cmd;
+    }
+    const double max_step = max_accel_radps2_ > 0.0 ? max_accel_radps2_ * period.seconds()
+                                                    : std::numeric_limits<double>::infinity();
+    left_setpoint_  += std::clamp(left_target_  - left_setpoint_,  -max_step, max_step);
+    right_setpoint_ += std::clamp(right_target_ - right_setpoint_, -max_step, max_step);
+
     control_indices_.clear();
     control_values_.clear();
     for (const auto & j : joints_)
@@ -134,12 +164,12 @@ hardware_interface::return_type HuskySubHandler::write(const rclcpp::Time &, con
         if (j.name.find("left") != std::string::npos)
         {
             control_indices_.push_back(j.ctrl_idx);
-            control_values_.push_back(left_cmd);
+            control_values_.push_back(left_setpoint_);
         }
         else if (j.name.find("right") != std::string::npos)
         {
             control_indices_.push_back(j.ctrl_idx);
-            control_values_.push_back(right_cmd);
+            control_values_.push_back(right_setpoint_);
         }
     }
     world.writeControls(control_indices_, control_values_);
