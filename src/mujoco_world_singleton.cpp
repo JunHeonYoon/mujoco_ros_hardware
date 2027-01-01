@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -1753,9 +1754,33 @@ void MujocoWorldSingleton::finishDynamicsAction(
         }
     }
 
-    if (canceled) action->goal_handle->canceled(result);
-    else if (success) action->goal_handle->succeed(result);
-    else action->goal_handle->abort(result);
+    // The controller manager may call hardware shutdown after rclcpp has
+    // already invalidated its context.  In that case the active action still
+    // needs to be released, but attempting a goal-state transition throws and
+    // would otherwise interrupt the remaining MuJoCo thread cleanup.
+    if (!rclcpp::ok())
+    {
+        RCLCPP_WARN(
+            rclcpp::get_logger("MujocoWorldSingleton"),
+            "Skipping dynamics action result because ROS is shutting down");
+        return;
+    }
+
+    try
+    {
+        if (canceled) action->goal_handle->canceled(result);
+        else if (success) action->goal_handle->succeed(result);
+        else action->goal_handle->abort(result);
+    }
+    catch (const std::exception & exception)
+    {
+        // rclcpp shutdown can race the validity check above.  Cleanup must
+        // continue even if the goal can no longer accept a terminal state.
+        RCLCPP_WARN(
+            rclcpp::get_logger("MujocoWorldSingleton"),
+            "Unable to finish dynamics action during shutdown: %s",
+            exception.what());
+    }
 }
 
 void MujocoWorldSingleton::processDynamicsAction()
