@@ -46,6 +46,8 @@ hardware_interface::CallbackReturn HuskySubHandler::onInit(const hardware_interf
     }
 
     joints_.resize(info.joints.size());
+    control_indices_.reserve(info.joints.size());
+    control_values_.reserve(info.joints.size());
     for (size_t i = 0; i < info.joints.size(); ++i)
         joints_[i].name = info.joints[i].name;
 
@@ -114,10 +116,6 @@ hardware_interface::return_type HuskySubHandler::write(const rclcpp::Time &, con
     if (!world.isSceneLoaded()) return hardware_interface::return_type::OK;
     if (!joints_mapped_) mapJoints();
 
-    std::lock_guard<std::mutex> lock(world.dataMutex());
-    auto * d = world.data();
-    if (!d) return hardware_interface::return_type::OK;
-
     // Average left/right wheel commands (all wheels on same side get same cmd)
     double left_cmd = 0.0, right_cmd = 0.0;
     for (const auto & j : joints_)
@@ -128,12 +126,23 @@ hardware_interface::return_type HuskySubHandler::write(const rclcpp::Time &, con
     left_cmd  = std::clamp(left_cmd,  -max_speed_radps_, max_speed_radps_);
     right_cmd = std::clamp(right_cmd, -max_speed_radps_, max_speed_radps_);
 
+    control_indices_.clear();
+    control_values_.clear();
     for (const auto & j : joints_)
     {
         if (j.ctrl_idx < 0) continue;
-        if      (j.name.find("left")  != std::string::npos) d->ctrl[j.ctrl_idx] = left_cmd;
-        else if (j.name.find("right") != std::string::npos) d->ctrl[j.ctrl_idx] = right_cmd;
+        if (j.name.find("left") != std::string::npos)
+        {
+            control_indices_.push_back(j.ctrl_idx);
+            control_values_.push_back(left_cmd);
+        }
+        else if (j.name.find("right") != std::string::npos)
+        {
+            control_indices_.push_back(j.ctrl_idx);
+            control_values_.push_back(right_cmd);
+        }
     }
+    world.writeControls(control_indices_, control_values_);
     return hardware_interface::return_type::OK;
 }
 

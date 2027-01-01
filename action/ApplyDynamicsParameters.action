@@ -1,0 +1,43 @@
+# Apply one atomic batch of scalar-joint and actuator dynamics to the currently
+# compiled MuJoCo model.  Names are MuJoCo names; the backend has no knowledge
+# of robot brands, arms, or description packages.
+
+uint8 REJECT_IF_MOVING=0
+uint8 WAIT_FOR_QUIESCENT=1
+uint8 BLEND_LIVE=2
+
+uint64 generation
+string[] joint_names
+float64[] armature
+float64[] damping
+float64[] frictionloss
+string[] actuator_names
+float64[] actuator_delay
+uint8 apply_policy
+float64 transition_duration_sec
+float64 settling_duration_sec
+float64 maximum_joint_velocity
+float64 quiet_duration_sec
+float64 start_timeout_sec
+---
+bool success
+uint64 applied_generation
+string[] joint_names
+float64[] armature
+float64[] damping
+float64[] frictionloss
+string[] actuator_names
+float64[] actuator_delay
+string message
+---
+uint8 WAITING=0
+uint8 BLENDING=1
+uint8 SETTLING=2
+uint8 STABLE=3
+
+uint64 generation
+uint8 phase
+uint32 completed_steps
+uint32 total_steps
+float32 progress
+string message

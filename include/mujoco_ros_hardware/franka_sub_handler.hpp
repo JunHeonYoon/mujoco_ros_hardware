@@ -63,6 +63,7 @@ private:
     std::string arm_prefix_;
     std::string name_stem_;  // arm_prefix_ + "_" + arm_id_  (or arm_id_ if prefix empty)
     std::string hand_;   // "true" | "false"
+    std::string gripper_namespace_;
 
     std::string control_mode_;  // "position" | "velocity" | "effort"
 
@@ -77,6 +78,9 @@ private:
         double pos_cmd   = 0.0, vel_cmd   = 0.0, effort_cmd   = 0.0;
     };
     std::vector<JointData> joints_;
+    // Preallocated in onInit(); write() must not allocate in the 1 kHz loop.
+    std::vector<int> control_indices_;
+    std::vector<double> control_values_;
     bool joints_mapped_ = false;
 
     // ---- Stored for export methods ----
